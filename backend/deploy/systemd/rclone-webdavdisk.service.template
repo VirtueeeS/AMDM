@@ -1,0 +1,16 @@
+[Unit]
+Description=Rclone WebDAV Mount (/mnt/webdav)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/rclone mount webdavdisk:/ /mnt/webdav --config /root/.config/rclone/rclone.conf --dir-cache-time 10m --poll-interval 0 --umask 022 --buffer-size 0 --vfs-cache-mode off
+ExecStop=/bin/umount -l /mnt/webdav
+Restart=on-failure
+RestartSec=5
+User=root
+Group=root
+
+[Install]
+WantedBy=multi-user.target

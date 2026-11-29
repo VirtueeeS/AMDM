@@ -1,0 +1,5 @@
+{
+  "alias": "local",
+  "mode": "manual",
+  "disabled_aliases": ["wol", "wol1"]
+}

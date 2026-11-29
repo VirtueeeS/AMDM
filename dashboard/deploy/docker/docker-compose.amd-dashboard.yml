@@ -1,0 +1,26 @@
+services:
+  amd-dashboard:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: amd-dashboard:local
+    container_name: amd-dashboard
+    command: [dashboard]
+    restart: unless-stopped
+    env_file:
+      - ./amd-dashboard.env
+    environment:
+      PYTHONUNBUFFERED: 1
+      AMD_DASHBOARD_LISTEN: 0.0.0.0
+      AMD_DASHBOARD_PORT: 8088
+    volumes:
+      - ../../cache:/opt/amd-dashboard/cache
+      - ../../keys:/opt/amd-dashboard/keys
+      - ../../logs:/opt/amd-dashboard/logs
+      - ../../navidrome.json:/opt/amd-dashboard/navidrome.json:ro
+      - ../../qobuz.ini:/opt/amd-dashboard/qobuz.ini:ro
+      - /root/.ssh:/root/.ssh:ro
+    ports:
+      - 8088:8088
+    extra_hosts:
+      - host.docker.internal:host-gateway

@@ -1,0 +1,8 @@
+.git
+__pycache__
+*.pyc
+cache/*
+logs/*
+keys/session_secret
+*.bak*
+tools_patch_*.py

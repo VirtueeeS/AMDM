@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+*.pyc
+.cache
+logs/*
+downloads/*
+data/*.db-shm
+data/*.db-wal
+extras/telegram_bot/bot_database.db-shm
+extras/telegram_bot/bot_database.db-wal
+quarantine_backups

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN" data-scene="day">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#EAF4F6" />
+  <title>Music Library Console</title>
+  <link rel="icon" href="/favicon.svg?v=20261128" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css?v=20261128" />
+  <script>try{var __h=new Date().getHours();document.documentElement.setAttribute("data-scene",(__h>=6&&__h<18)?"day":"night");}catch(e){}</script>
+</head>
+<body>
+  <div class="stage" aria-hidden="true">
+    <video class="scene-video day-v" id="dayVideo" data-src="/day-ocean.mp4?v=20261128" data-poster="/poster-day.jpg?v=20261128" muted loop playsinline preload="none"></video>
+    <video class="scene-video night-v" id="nightVideo" data-src="/night-stars.mp4?v=20261128" data-poster="/poster-night.jpg?v=20261128" muted loop playsinline preload="none"></video>
+    <div class="stage-shade" id="stageShade"></div>
+  </div>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#overview" aria-label="Music Library Console">
+        <span class="brand-mark">♪</span>
+        <span><b>Music Console</b><small>下载与曲库状态</small></span>
+      </a>
+      <nav class="nav-group" aria-label="主导航">
+        <a href="#overview" class="nav active"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>总览</span></a>
+        <a href="#tasks" class="nav"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg><span>任务</span></a>
+        <a href="#discover" class="nav"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>在线搜索</span></a>
+        <a href="#albums" class="nav"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg><span>下载库</span></a>
+        <a href="#futureecho" class="nav"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg><span>播放库</span></a>
+        <a href="#servers" class="nav"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></svg><span>资源</span></a>
+      </nav>
+      <div class="side-foot">
+        <div class="status-row" id="sideMountStatus"><span class="pulse"></span>云盘 FutureEcho · 读取中</div>
+        <div class="status-row" id="sideRegionStatus"><span class="pulse"></span>Apple Music · 检测中</div>
+      </div>
+      <button id="logoutBtn" class="monitor-link logout-link" type="button">退出登录</button>
+    </aside>
+
+    <main class="main">
+      <header class="hero hero-compact">
+        <div>
+          <p class="eyebrow">Music Library Console</p>
+          <h1>FutureEcho</h1>
+          <p id="subtitle">音乐下载、服务器资源与播放库状态</p>
+        </div>
+        <div class="hero-pills" aria-label="状态摘要">
+          <span id="botPill" class="status-pill">Bot 读取中</span>
+          <span class="status-pill live">实时更新</span>
+          <button id="refreshBtn" class="ghost-small hero-refresh-btn" type="button" title="强制刷新状态">刷新</button>
+          <a id="beszelBtn" class="status-pill beszel-pill hidden" href="/monitor/" target="_blank" rel="noreferrer">Beszel 监控</a>
+        </div>
+        <span class="scene-pill" id="scenePill">☀ 白天 · 清风海浪</span>
+        <span class="topbar-clock" id="clock">--:--</span>
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="临时预览另一幕" title="临时预览另一幕（再点回到自动）"></button>
+        <span class="avatar" id="userAvatar" title="未登录">?</span>
+      </header>
+
+      <section id="alert" class="alert hidden"></section>
+
+
+      <section id="login" class="page hidden">
+        <div class="login-shell">
+          <div class="login-copy">
+            <p class="eyebrow">Private Console</p>
+            <h2>使用 Bot 创建的 Web 账号登录</h2>
+            <p>Web 不开放注册。请先在 Telegram bot 中执行 <b>/web_register 用户名 密码</b>，再回到这里登录。</p>
+            <div class="login-rules"><span>TG 权限绑定</span><span>HttpOnly Session</span><span>可由 Bot 改密</span></div>
+          </div>
+          <form id="loginForm" class="login-card">
+            <h3>登录 Dashboard</h3>
+            <label>用户名<input id="loginUsername" autocomplete="username" /></label>
+            <label>密码<input id="loginPassword" type="password" autocomplete="current-password" /></label>
+            <button id="loginBtn" class="search-btn" type="submit">登录</button>
+            <div id="loginError" class="alert hidden"></div>
+          </form>
+        </div>
+      </section>
+
+      <section id="maintenance" class="page hidden">
+        <div class="construction-card">
+          <p class="eyebrow">Maintenance Mode</p>
+          <h2>服务正在施工中</h2>
+          <p id="maintenanceReason" class="construction-reason">普通用户下载入口暂时关闭，维护完成后会自动恢复。</p>
+          <div class="construction-grid">
+            <div><span>影响范围</span><b>普通用户下载与任务入口</b></div>
+            <div><span>管理员</span><b>仍可进入控制台处理任务</b></div>
+          </div>
+          <button id="maintenanceRefresh" class="search-btn" type="button">刷新状态</button>
+        </div>
+      </section>
+
+      <section id="overview" class="page hidden">
+        <div class="summary-grid overview-cards" id="cards"></div>
+        <section class="panel overview-accounts">
+          <div class="panel-head"><h2>账号可用性</h2><span class="soft-label">Apple Music</span></div>
+          <div id="accountHealth" class="account-health-grid"><div class="empty">账号状态读取中。</div></div>
+        </section>
+        <div class="split">
+          <section class="panel overview-servers">
+            <div class="panel-head"><h2>本机资源</h2><span class="soft-label">实时刷新</span></div>
+            <div id="homeServers" class="server-list compact"></div>
+          </section>
+          <section class="panel overview-tasks">
+            <div class="panel-head"><h2>当前任务</h2><span class="soft-label">排队 / 下载 / 上传</span></div>
+            <div id="activeTasks" class="task-list"></div>
+          </section>
+        </div>
+      </section>
+
+
+      <section id="discover" class="page hidden">
+        <div class="panel full">
+          <div class="panel-head search-head"><div><h2>在线搜索专辑</h2><p>搜索艺人和专辑，仅支持 Apple Music；已存在内容会禁用下载。</p></div></div>
+          <div class="module-toolbar search-toolbar"><div class="search-box discover-search-box"><input id="discoverSearch" placeholder="搜索艺人 + 专辑名/歌名，例如 Ado KIRA" /><label class="discover-exact-toggle"><input id="discoverExact" type="checkbox" /><span>精确</span></label><button id="discoverSearchBtn" class="search-btn" type="button">搜索</button><div id="suggestDropdown" class="suggest-dropdown hidden"></div></div></div>
+          <div id="discoverSourceTabs" class="discover-source-tabs hidden"><button class="discover-tab active" data-discover-source="apple_music">Apple Music</button></div>
+          <div id="discoverStatus" class="nav-status"></div>
+          <div id="discoverGrid" class="discover-grid"></div>
+          <div id="discoverDetail" class="nav-detail hidden"></div>
+        </div>
+      </section>
+
+      <section id="tasks" class="page hidden">
+        <div class="panel full">
+          <div class="panel-head search-head"><div><h2>所有任务</h2><p>查看最近任务与当前进度</p></div></div>
+          <div class="module-toolbar search-toolbar"><div class="search-box search-box-single"><input id="taskSearch" placeholder="搜索歌手、专辑、用户或状态" /></div></div>
+          <div id="allTasks" class="task-list"></div>
+        </div>
+      </section>
+
+      <section id="albums" class="page hidden">
+        <div class="panel full">
+          <div class="panel-head search-head"><div><h2>Bot 已下载内容</h2><p>按来源与艺人整理下载记录，点进艺人或专辑查看更完整的上下文。</p></div></div>
+          <div id="downloadSummary" class="summary-grid slim"></div>
+          <div class="module-toolbar search-toolbar"><div class="search-box"><input id="albumSearch" placeholder="搜索艺人、专辑或来源" /><button id="albumSearchBtn" class="search-btn" type="button">搜索</button></div></div>
+          <div id="downloadDetail" class="nav-detail hidden"></div>
+          <div id="downloadGrid" class="download-library"></div>
+        </div>
+      </section>
+
+
+      <section id="futureecho" class="page hidden">
+        <div class="panel full">
+          <div class="panel-head search-head"><div><h2>FutureEcho 已入库</h2><p>这里展示播放器实际已经扫描到的曲库内容。</p></div></div>
+          <div id="navSummary" class="summary-grid slim"></div>
+          <div class="module-toolbar search-toolbar"><div class="search-box"><input id="navSearch" placeholder="搜索 FutureEcho 歌手、专辑或歌曲" /><button id="navSearchBtn" class="search-btn" type="button">搜索</button></div></div>
+          <div class="library-tabs" role="tablist" aria-label="FutureEcho 曲库分类">
+            <button class="tab active" data-nav-tab="albums">专辑</button>
+            <button class="tab" data-nav-tab="songs">歌曲</button>
+            <button class="tab" data-nav-tab="artists">艺人</button>
+          </div>
+          <div id="navStatus" class="nav-status"></div>
+          <div id="navDetail" class="nav-detail hidden"></div>
+          <div id="navAlbums" class="album-grid nav-pane"></div>
+          <div id="navSongs" class="song-list nav-pane hidden"></div>
+          <div id="navArtists" class="artist-grid nav-pane hidden"></div>
+        </div>
+      </section>
+
+      <section id="servers" class="page hidden">
+        <div class="panel full">
+          <div class="panel-head"><h2>本机资源</h2><span class="soft-label">当前主机 · 实时刷新</span></div>
+          <div id="systemStatus" class="summary-grid slim"></div>
+          <div id="serverGrid" class="server-list"></div>
+        </div>
+        <div id="maintenancePanel" class="panel full hidden">
+          <div class="panel-head search-head"><div><h2>维护暂停</h2><p>仅管理员可见；开启后普通用户不能提交或消费新下载任务，管理员不受影响。</p></div><button id="maintenanceToggle" class="search-btn" type="button">读取中</button></div>
+          <div id="maintenanceStatus" class="nav-status"></div>
+        </div>
+        <div id="musicAccountsPanel" class="panel full hidden">
+          <div class="panel-head"><div><h2>音乐平台账号凭证</h2><p>仅管理员可见；统一管理 Qobuz 与 Deezer 凭证，保存后自动同步到下载配置。</p></div><span class="soft-label">统一凭证源</span></div>
+          <div id="musicAccountsStatus" class="nav-status"></div>
+          <div id="musicAccountsGrid" class="account-health-grid"></div>
+        </div>
+        <div class="panel full muted-panel">
+          <div class="panel-head"><h2>需要关注</h2><span class="soft-label">失败 / 卡住</span></div>
+          <div id="problemTasks" class="task-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js?v=20261128"></script>
+  <script src="/scene.js?v=20261128"></script>
+</body>
+</html>

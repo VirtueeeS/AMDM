@@ -1,0 +1,28 @@
+[bot]
+token = "PUT_YOUR_TELEGRAM_BOT_TOKEN_HERE"
+# Leave empty when using official Telegram Bot API.
+base_url = ""
+
+[system]
+keep_file = false
+loose_cache = true
+whitelist_mode = false
+admin_ids = [123456789]
+
+[queue]
+max_size = 20
+
+[limits]
+max_tasks_per_user = 8
+max_tasks_global = 128
+allowed_types = ["song", "album", "playlist"]
+max_tracks = 20
+max_song_duration_sec = 900
+max_total_duration_sec = 18000
+task_timeout_sec = 480
+daily_dl_limit = 5
+weekly_dl_limit = 20
+
+[user_default]
+language = "follow-user"
+default_codec = "alac"

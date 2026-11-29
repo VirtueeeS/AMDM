@@ -1,0 +1,16 @@
+[Unit]
+Description=AppleMusicDecrypt Telegram Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/applemusicdecrypt
+ExecStart=/usr/local/bin/applemusicdecrypt-bot
+Restart=on-failure
+RestartSec=5
+User=root
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

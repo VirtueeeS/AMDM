@@ -1,0 +1,307 @@
+import asyncio
+import base64
+import json
+from io import BytesIO
+from ssl import SSLError
+from typing import Type
+
+import httpx
+import regex
+from creart import AbstractCreator, CreateTargetInfo, exists_module, it
+from httpx import Request, Response, AsyncHTTPTransport
+from hishel.httpx import AsyncCacheClient
+from tenacity import retry, retry_if_exception_type, wait_random_exponential, stop_after_attempt, before_sleep_log
+
+from src.config import Config
+from src.logger import GlobalLogger
+from src.measurer import Measurer
+from src.models import *
+
+
+class NameSolver:
+    def get(self, name: str) -> str:
+        if name == "aod.itunes.apple.com":
+            return it(Config).download.appleCDNIP
+        return ''
+
+    def resolve(self, request: Request) -> Request:
+        host = request.url.host
+        ip = self.get(host)
+
+        if ip:
+            request.extensions["sni_hostname"] = host
+            request.url = request.url.copy_with(host=ip)
+
+        return request
+
+
+class AsyncCustomHost(AsyncHTTPTransport):
+    def __init__(self, solver: NameSolver, *args, **kwargs) -> None:
+        self.solver = solver
+        super().__init__(*args, **kwargs)
+
+    async def handle_async_request(self, request: Request) -> Response:
+        request = self.solver.resolve(request)
+        return await super().handle_async_request(request)
+
+
+class WebAPI:
+    client: httpx.AsyncClient
+    download_lock: asyncio.Semaphore
+    request_lock: asyncio.Semaphore
+    token: str
+
+    @staticmethod
+    def _extract_token_from_text(text: str) -> str:
+        tokens = regex.findall(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', text)
+        if not tokens:
+            raise ValueError('Apple Music developer token not found in web assets')
+
+        def claims(token: str) -> dict:
+            try:
+                payload = token.split('.')[1]
+                payload += '=' * (-len(payload) % 4)
+                return json.loads(base64.urlsafe_b64decode(payload).decode())
+            except Exception:
+                return {}
+
+        valid = []
+        for token in dict.fromkeys(tokens):
+            payload = claims(token)
+            if payload.get('iss') == 'AMPWebPlay':
+                return token
+            valid.append((payload.get('exp') or 0, token))
+        return max(valid, key=lambda item: item[0])[1]
+
+    def __init__(self, proxy: str, parallel_num: int):
+        self._set_token()
+        self.client = AsyncCacheClient(headers={"Authorization": f"Bearer {self.token}",
+                                                       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
+                                                       "Origin": "https://music.apple.com"},
+                                              proxy=proxy if proxy else None)
+        self.download_lock = asyncio.Semaphore(parallel_num)
+        self.request_lock = asyncio.Semaphore(256)
+
+    @retry(retry=retry_if_exception_type((httpx.HTTPError, SSLError, FileNotFoundError, ValueError, IndexError)),
+           wait=wait_random_exponential(multiplier=1, max=it(Config).download.maxWaitTime),
+           stop=stop_after_attempt(it(Config).download.retryTime))
+    def _set_token(self):
+        with httpx.Client(follow_redirects=True, timeout=20) as client:
+            resp = client.get("https://music.apple.com")
+            resp.raise_for_status()
+            assets = list(dict.fromkeys(regex.findall(r'(?:src=["\']|["\'])(/assets/[^"\']+\.js)', resp.text)))
+            if not assets:
+                raise ValueError('Apple Music JavaScript assets not found')
+
+            errors = []
+            for index_js_uri in assets:
+                try:
+                    js_resp = client.get("https://music.apple.com" + index_js_uri)
+                    js_resp.raise_for_status()
+                    self.token = self._extract_token_from_text(js_resp.text)
+                    return
+                except (httpx.HTTPError, ValueError) as exc:
+                    errors.append(str(exc))
+            raise ValueError(f'Apple Music developer token not found in {len(assets)} web assets')
+
+    # DO NOT REMOVE IT
+    def init(self):
+        pass
+
+    @retry(retry=retry_if_exception_type((httpx.HTTPError, SSLError, FileNotFoundError)),
+           wait=wait_random_exponential(multiplier=1, max=it(Config).download.maxWaitTime),
+           stop=stop_after_attempt(it(Config).download.retryTime),
+           before_sleep=before_sleep_log(it(GlobalLogger).logger, "WARNING"))
+    async def _request(self, *args, **kwargs):
+        async with self.request_lock:
+            return await self.client.request(*args, **kwargs)
+
+    @retry(retry=retry_if_exception_type((httpx.HTTPError, SSLError, FileNotFoundError)),
+           wait=wait_random_exponential(multiplier=1, max=it(Config).download.maxWaitTime),
+           stop=stop_after_attempt(it(Config).download.retryTime),
+           before_sleep=before_sleep_log(it(GlobalLogger).logger, "WARNING"))
+    async def _download_song_internal(self, url: str, progress_callback=None) -> bytes:
+        result = BytesIO()
+        timeout = httpx.Timeout(15.0, read=60.0, connect=15.0, pool=20.0)
+        async with httpx.AsyncClient(transport=AsyncCustomHost(NameSolver()), timeout=timeout) as client:
+            async with client.stream('GET', url) as response:
+                total = int(response.headers.get("Content-Length") if response.headers.get("Content-Length")
+                            else response.headers.get("X-Apple-MS-Content-Length"))
+                downloaded = 0
+                async for chunk in response.aiter_bytes():
+                    it(Measurer).record_download(len(chunk))
+                    result.write(chunk)
+                    downloaded += len(chunk)
+                    if progress_callback:
+                        await progress_callback(downloaded, total)
+            if len(result.getvalue()) != total:
+                raise httpx.HTTPError
+            return result.getvalue()
+
+    async def download_song_with_progress(self, url: str, progress_callback=None) -> bytes:
+        async with self.download_lock:
+            return await self._download_song_internal(url, progress_callback=progress_callback)
+
+    async def download_song(self, url: str) -> bytes:
+        async with self.download_lock:
+            return await self._download_song_internal(url)
+
+    async def get_album_info(self, album_id: str, storefront: str, lang: str):
+        req = await self._request("GET",
+                                  f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/albums/{album_id}",
+                                  params={"omit[resource]": "autos", "include": "tracks,artists,record-labels",
+                                          "include[songs]": "artists", "fields[artists]": "name",
+                                          "fields[albums:albums]": "artistName,artwork,name,releaseDate,url",
+                                          "fields[record-labels]": "name", "l": lang})
+        album_info_obj = AlbumMeta.model_validate(req.json())
+        if album_info_obj.data[0].relationships.tracks.next:
+            all_tracks = await self.get_album_tracks(album_id, storefront, lang)
+            album_info_obj.data[0].relationships.tracks.data = all_tracks
+        return album_info_obj
+
+    async def get_album_tracks(self, album_id: str, storefront: str, lang: str, offset: int = 0):
+        req = await self._request("GET",
+                                  f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/albums/{album_id}/tracks?offset={offset}")
+        album_info_obj = AlbumTracks.model_validate(req.json())
+        tracks = album_info_obj.data
+        if album_info_obj.next:
+            next_tracks = await self.get_album_tracks(album_id, storefront, lang, offset + 300)
+            tracks.extend(next_tracks)
+        return tracks
+
+    async def get_playlist_info_and_tracks(self, playlist_id: str, storefront: str, lang: str):
+        resp = await self._request("GET",
+                                   f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/playlists/{playlist_id}",
+                                   params={"l": lang})
+        playlist_info_obj = PlaylistInfo.model_validate(resp.json())
+        if playlist_info_obj.data[0].relationships.tracks.next:
+            all_tracks = await self.get_playlist_tracks(playlist_id, storefront, lang)
+            playlist_info_obj.data[0].relationships.tracks.data = all_tracks
+        return playlist_info_obj
+
+    async def get_playlist_tracks(self, playlist_id: str, storefront: str, lang: str, offset: int = 0):
+        resp = await self._request("GET",
+                                   f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/playlists/{playlist_id}/tracks",
+                                   params={"l": lang, "offset": offset})
+        playlist_tracks = PlaylistTracks.model_validate(resp.json())
+        tracks = playlist_tracks.data
+        if playlist_tracks.next:
+            next_tracks = await self.get_playlist_tracks(playlist_id, storefront, lang, offset + 100)
+            tracks.extend(next_tracks)
+        return tracks
+
+    async def get_cover(self, url: str, cover_format: str, cover_size: str):
+        async with self.request_lock:
+            formatted_url = regex.sub('bb.jpg', f'bb.{cover_format}', url)
+            req = await self._request("GET", formatted_url.replace("{w}x{h}", cover_size))
+            return req.content
+
+    async def get_song_info(self, song_id: str, storefront: str, lang: str):
+        req = await self._request("GET", f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/songs/{song_id}",
+                                  params={"extend": "extendedAssetUrls", "include": "albums,explicit", "l": lang})
+        payload = req.json()
+        errors = payload.get("errors") if isinstance(payload, dict) else None
+        if errors:
+            first_error = errors[0] if isinstance(errors, list) and errors else {}
+            error_code = first_error.get("code", "unknown") if isinstance(first_error, dict) else "unknown"
+            error_title = first_error.get("title") if isinstance(first_error, dict) else None
+            error_detail = first_error.get("detail") if isinstance(first_error, dict) else None
+            error_message = error_detail or error_title or req.reason_phrase or "unknown error"
+            raise RuntimeError(
+                f"Apple Music song metadata unavailable: storefront={storefront} song_id={song_id} status={req.status_code} code={error_code} message={error_message}"
+            )
+        if not isinstance(payload, dict) or "data" not in payload:
+            raise RuntimeError(
+                f"Apple Music song metadata response malformed: storefront={storefront} song_id={song_id} status={req.status_code}"
+            )
+        song_data_obj = SongData.model_validate(payload)
+        for data in song_data_obj.data:
+            if data.id == song_id:
+                return data
+        return None
+
+    async def song_exist(self, song_id: str, storefront: str):
+        req = await self._request("HEAD", f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/songs/{song_id}")
+        if req.status_code == 200:
+            return True
+        return False
+
+    async def album_exist(self, album_id: str, storefront: str):
+        req = await self._request("HEAD", f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/albums/{album_id}")
+        if req.status_code == 200:
+            return True
+        return False
+
+    async def get_albums_from_artist(self, artist_id: str, storefront: str, lang: str, offset: int = 0):
+        resp = await self._request("GET",
+                                   f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/artists/{artist_id}/albums",
+                                   params={"l": lang, "offset": offset})
+        artist_album = ArtistAlbums.model_validate(resp.json())
+        albums = [album.attributes.url for album in artist_album.data]
+        if artist_album.next:
+            next_albums = await self.get_albums_from_artist(artist_id, storefront, lang, offset + 25)
+            albums.extend(next_albums)
+        return list(set(albums))
+
+    async def get_songs_from_artist(self, artist_id: str, storefront: str, lang: str, offset: int = 0):
+        resp = await self._request("GET",
+                                   f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/artists/{artist_id}/songs",
+                                   params={"l": lang, "offset": offset})
+        artist_song = ArtistSongs.model_validate(resp.json())
+        songs = [song.attributes.url for song in artist_song.data]
+        if artist_song.next:
+            next_songs = await self.get_songs_from_artist(artist_id, storefront, lang, offset + 20)
+            songs.extend(next_songs)
+        return list(set(songs))
+
+    async def get_artist_info(self, artist_id: str, storefront: str, lang: str):
+        resp = await self._request("GET",
+                                   f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/artists/{artist_id}",
+                                   params={"l": lang})
+        return ArtistInfo.model_validate(resp.json())
+
+    async def download_m3u8(self, m3u8_url: str) -> str:
+        resp = await self._request("GET", m3u8_url)
+        return resp.text
+
+    async def get_real_url(self, url: str):
+        req = await self._request("GET", url, follow_redirects=True)
+        return str(req.url)
+
+    async def get_album_by_upc(self, upc: str, storefront: str):
+        req = await self._request("GET", f"https://amp-api-edge.music.apple.com/v1/catalog/{storefront}/albums",
+                                  params={"filter[upc]": upc})
+        resp = req.json()
+        try:
+            if resp["data"]:
+                return req.json()
+            else:
+                return None
+        except KeyError:
+            return None
+
+    async def exist_on_storefront_by_song_id(self, song_id: str, storefront: str, check_storefront: str):
+        if storefront.upper() == check_storefront.upper():
+            return True
+        exist = await self.song_exist(song_id, check_storefront)
+        return exist
+
+    async def exist_on_storefront_by_album_id(self, album_id: str, storefront: str, check_storefront: str):
+        if storefront.upper() == check_storefront.upper():
+            return True
+        exist = await self.album_exist(album_id, check_storefront)
+        return exist
+
+
+class APICreator(AbstractCreator):
+    targets = (
+        CreateTargetInfo("src.api", "WebAPI"),
+    )
+
+    @staticmethod
+    def available() -> bool:
+        return exists_module("src.api")
+
+    @staticmethod
+    def create(create_type: Type[WebAPI]) -> WebAPI:
+        return create_type(it(Config).download.proxy, it(Config).download.parallelNum)

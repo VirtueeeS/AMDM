@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# 凭据与本地配置（绝不提交）
+config.toml
+*.env
+!*.env.example
+music_accounts.toml
+qobuz.ini
+navidrome.json
+keys/
+*.pem
+*.key
+
+# 运行时数据
+downloads/
+cache/
+logs/
+*.db
+*.db-shm
+*.db-wal
+data/
+dashboard_queue/
+quarantine_backups/
+.forgejo/
+.muse-github-snapshot-sync.json
+
+# 媒体素材（体积大，不进仓库）
+*.mp4
+*.jpg
+*.jpeg
+*.png
+*.webp
+
+# 其他
+.DS_Store
+*.bak
+*.bak-*
+*.before-*

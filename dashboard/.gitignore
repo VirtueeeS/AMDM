@@ -1,0 +1,4 @@
+
+# Local Docker runtime env files
+deploy/docker/*.env
+!deploy/docker/*.env.example

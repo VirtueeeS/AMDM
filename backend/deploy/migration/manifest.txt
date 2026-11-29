@@ -1,0 +1,30 @@
+AppleMusicDecrypt VPS migration manifest
+
+Primary project:
+- /opt/applemusicdecrypt
+- systemd: /etc/systemd/system/applemusicdecrypt-bot.service
+- launcher: /usr/local/bin/applemusicdecrypt-bot
+
+Companion components:
+- /opt/wrapper
+- /opt/wrapper-manager
+- docker container: wrapper-manager
+- docker container: openlist
+- qobuz venv: /opt/qobuz-dl-venv
+- qobuz launcher: /usr/local/bin/qobuz-dl
+
+Runtime state included by backup script:
+- config.toml
+- extras/telegram_bot/config.toml
+- extras/telegram_bot/bot_database.db
+- source tree with current uncommitted patches
+- systemd unit files related to applemusicdecrypt, wrapper, rclone/webdav if present
+- /usr/local/bin/applemusicdecrypt-bot and /usr/local/bin/qobuz-dl
+- /opt/wrapper and /opt/wrapper-manager source/config, excluding heavy build/cache dirs
+- docker compose files from wrapper-manager if present
+
+Not included by default:
+- downloads/* audio/temp files
+- /mnt/webdav mounted remote content
+- .venv and __pycache__
+- docker images; restore script rebuilds/pulls

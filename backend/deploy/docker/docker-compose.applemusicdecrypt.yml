@@ -1,0 +1,55 @@
+services:
+  applemusic-bot:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: applemusicdecrypt:local
+    container_name: applemusicdecrypt-bot
+    command: [bot]
+    restart: unless-stopped
+    env_file:
+      - ./applemusicdecrypt.env
+    environment:
+      PYTHONUNBUFFERED: 1
+    volumes:
+      - ../../config.toml:/opt/applemusicdecrypt/config.toml:ro
+      - ../../data:/opt/applemusicdecrypt/data
+      - ../../downloads:/opt/applemusicdecrypt/downloads
+      - ../../logs:/opt/applemusicdecrypt/logs
+      - ../../extras/telegram_bot/bot_database.db:/opt/applemusicdecrypt/extras/telegram_bot/bot_database.db
+      - ../../extras/telegram_bot/dashboard_queue:/opt/applemusicdecrypt/extras/telegram_bot/dashboard_queue
+      - /mnt/webdav:/mnt/webdav
+      - /usr/local/bin/mp4decrypt:/usr/local/bin/mp4decrypt:ro
+      - /usr/local/bin/mp4box:/usr/local/bin/mp4box:ro
+      - /usr/local/bin/MP4Box:/usr/local/bin/MP4Box:ro
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      - applemusic-dashboard-api
+
+  applemusic-dashboard-api:
+    image: applemusicdecrypt:local
+    container_name: applemusicdecrypt-dashboard-api
+    command: [dashboard-api]
+    restart: unless-stopped
+    env_file:
+      - ./applemusicdecrypt.env
+    environment:
+      DASHBOARD_ALBUM_API_LISTEN: 0.0.0.0
+      DASHBOARD_ALBUM_API_PORT: 8097
+      HOME: /root
+    volumes:
+      - ../../config.toml:/opt/applemusicdecrypt/config.toml:ro
+      - ../../data:/opt/applemusicdecrypt/data
+      - ../../downloads:/opt/applemusicdecrypt/downloads
+      - ../../logs:/opt/applemusicdecrypt/logs
+      - ../../extras/telegram_bot/bot_database.db:/opt/applemusicdecrypt/extras/telegram_bot/bot_database.db
+      - ../../extras/telegram_bot/dashboard_queue:/opt/applemusicdecrypt/extras/telegram_bot/dashboard_queue
+      - /mnt/webdav:/mnt/webdav
+      - /usr/local/bin/mp4decrypt:/usr/local/bin/mp4decrypt:ro
+      - /usr/local/bin/mp4box:/usr/local/bin/mp4box:ro
+      - /usr/local/bin/MP4Box:/usr/local/bin/MP4Box:ro
+    ports:
+      - 127.0.0.1:8097:8097
+    extra_hosts:
+      - host.docker.internal:host-gateway
